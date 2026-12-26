@@ -1,0 +1,68 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Fast-RUA | Recorded trials</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0b1118;color:#e3edf5;font:15px system-ui}main{width:min(96%,1760px);margin:20px auto}header,nav,.row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}h1{margin:6px 0 15px;font-size:clamp(24px,3vw,38px);letter-spacing:-1px}small,label{color:#aabdcf}small{font-weight:600;text-transform:uppercase;letter-spacing:1.2px}button{background:#1c2b3c;color:#e3edf5;padding:10px 14px;border:1px solid #35485d;border-radius:9px;cursor:pointer}button:hover,.active{background:#76e5cd;color:#112329}section,aside{background:#131e2b;border:1px solid #293a50;border-radius:15px;overflow:hidden}article{display:grid;grid-template-columns:minmax(0,2.1fr) minmax(330px,1fr);gap:14px;align-items:start}video{display:block;width:100%;aspect-ratio:16/9;background:#080e16}aside,.pad{padding:16px}b,#verdict{color:#83ebcd}code,pre{font:14px/1.55 Consolas,monospace;overflow-wrap:anywhere;white-space:pre-wrap}pre{margin:8px 0}.badge{background:#ffd28c;color:#321f0d;font:bold 13px system-ui;padding:5px 10px;border-radius:5px}#invocation{color:#ffe1ad;font-size:16px}#calls{display:grid;gap:6px;margin:14px 0}#calls button{display:flex;align-items:center;gap:12px;text-align:left}#calls span{margin-left:auto}#calls button.current{border-color:#ffc36e;box-shadow:inset 4px 0 #ffc36e}#tokens{max-height:270px;overflow:auto;padding-top:8px}i{display:inline-block;font:14px monospace;padding:4px;background:#213347;border-radius:4px;margin:2px}em{color:#93acc2;font:11px monospace}details{margin:.6em 0}summary{cursor:pointer;color:#a9bed1}.trace{margin-top:12px}#response{color:#87e3ff}hr{border:0;border-top:1px solid #2a3948;margin:18px 0}#result{font-weight:bold;color:#83ebcd}input{accent-color:#76e5cd}@media(max-width:900px){article{grid-template-columns:1fr}}
+</style><main>
+<header><small>Fast-RUA 27B-RL &nbsp; / &nbsp; RM65 + SG100 &nbsp; / &nbsp; 1080p replay</small><nav><button id=single>01 · Pick & place</button><button id=dual>02 · Cap removal</button><label><input id=both type=checkbox checked> Play both</label></nav></header>
+<div class=row><h1 id=title></h1><b id=verdict></b></div>
+<article><div><section><video id=video muted playsinline controls autoplay></video>
+<div class=pad><div class=row><span class=badge id=call>TOOL CALL</span><span id=result></span></div>
+<pre id=invocation></pre><small id=note></small></div></section>
+<section class="pad trace"><div class=row><small>Model output · generated tokens</small><label><input id=follow type=checkbox checked> Follow</label></div>
+<pre id=response></pre><div id=tokens></div></section></div>
+<aside><div class=row><strong>Tool calls</strong><small id=count></small></div><div id=calls></div>
+<small>Click a call to jump to execution</small><hr>
+<div class=row><strong>Scene state</strong><small>metres</small></div><pre id=world></pre>
+<hr><div class=row><label>Complete session history</label><button id=save>Export JSONL</button></div><div id=history></div></aside></article></main>
+<script>
+const sessions=DATA_PLACEHOLDER
+const $=id=>document.getElementById(id),v=$('video')
+let task,events,calls,frames,prev=-1
+function add(el,tag,text){const x=document.createElement(tag);x.textContent=text;el.append(x);return x}
+function fmt(a){return 'move(arm='+a.arm+', xyz=['+a.xyz.join(', ')+'], pitch='+a.pitch+'°, yaw='+a.yaw+'°, grip="'+a.grip.toLowerCase()+'")'}
+function select(k){
+ task=k;prev=-1
+ const session=sessions[k];events=session.events;frames=session.frames
+ calls=events.filter(e=>e.kind==='action')
+ $('title').textContent=k==='single'?'Pick & place':'Dual-arm cap removal'
+ for(let name of ['single','dual'])$(name).classList.toggle('active',k===name)
+ $('calls').replaceChildren();$('history').replaceChildren()
+ calls.forEach((a,i)=>{
+  const b=add($('calls'),'button','#'+(i+1)+'  move()')
+  add(b,'strong','Arm '+a.arm+' · '+a.grip)
+  add(b,'span',a.t.toFixed(2)+' s')
+  b.onclick=()=>{v.currentTime=a.t+.005;v.play()}
+  const d=add($('history'),'details','')
+  add(d,'summary','Call '+(i+1)+' · move()')
+  const ev=events.filter(x=>x.kind==='decision')[i]
+  const tok=events.filter(x=>x.kind==='token'&&x.t>=ev.t&&x.t<=a.t)
+  add(d,'pre',fmt(a)+'\n'+tok.map(x=>x.piece+' ['+x.id+']').join(' '))
+ })
+ v.src='data:video/mp4;base64,'+session.video;v.play().catch(()=>{})
+}
+function update(){
+ const t=v.currentTime,active=events.filter(e=>e.t<=t),s=frames.findLast(x=>x[0]<=t)||frames[0]
+ $('world').textContent=Object.entries(s[1]).map(([k,x])=>k+'  '+JSON.stringify(x)).join('\n')
+ if(prev!==active.length){
+  prev=active.length
+  const last=k=>active.findLast(e=>e.kind===k),a=last('action'),dec=last('decision')
+  const tokens=active.filter(e=>e.kind==='token'&&e.t>=dec.t)
+  $('tokens').replaceChildren()
+  for(const e of tokens)add(add($('tokens'),'i',e.piece),'em',' '+e.id)
+  if($('follow').checked)$('tokens').scrollTop=$('tokens').scrollHeight
+  $('response').textContent=tokens.at(-1)?.text||'Awaiting output…'
+  $('verdict').textContent=last('success')?'Trial successful':last('failed')?'Trial failed':dec&&(!a||dec.t>a.t)?'Generating command':'Recorded trial'
+  $('count').textContent=(a?.call||0)+' / '+calls.length
+  Array.from($('calls').children).forEach((b,i)=>b.classList.toggle('current',i+1===a?.call))
+  $('call').textContent=a?'TOOL CALL #'+a.call+' · move()':'AWAITING TOOL CALL'
+  $('invocation').textContent=a?fmt(a):'Waiting for the first model command…'
+  const res=a&&active.findLast(e=>['executed','rejected'].includes(e.kind)&&e.t>=a.t)
+  $('result').textContent=!a?'':res?res.kind==='executed'?'✓ Executed':'Rejected':'Executing…'
+  $('note').textContent=a?'Called at '+a.t.toFixed(2)+' s · inference '+last('output').ms+' ms'+(res?' · returned at '+res.t.toFixed(2)+' s':''):''
+ }
+ requestAnimationFrame(update)
+}
+$('single').onclick=()=>select('single');$('dual').onclick=()=>select('dual')
+v.onended=()=>select($('both').checked?(task==='single'?'dual':'single'):task)
+$('save').onclick=()=>{const a=document.createElement('a');a.download=task+'.jsonl';a.href=URL.createObjectURL(new Blob([events.map(e=>JSON.stringify(e)).join('\n')]));a.click()}
+select('single');update()
+</script></html>

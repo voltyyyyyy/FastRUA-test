@@ -1,0 +1,11 @@
+# Python 3.12 on Linux x86_64. Install torch and torchvision via setup.sh.
+numpy==2.3.5
+scipy==1.18.0
+opencv-python-headless==5.0.0.93
+mujoco==4.2.0
+pillow==12.3.0
+transformers==5.5.4
+accelerate==1.16.0
+huggingface-hub==1.28.0
+safetensors==0.8.0
+tokenizers==0.22.2
